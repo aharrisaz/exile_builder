@@ -21,7 +21,27 @@ Needs Windows, [Go](https://go.dev) and a Path of Building 2 folder (by default 
 .\build.ps1
 ```
 
-The data pack can also be built from a checkout of Path of Building's repository: `go run ./cmd/pack -pob <folder>`. Add `-dist <folder>` to write the files that installed apps download from the `data` release.
+## Releasing
+
+Push a version tag. GitHub builds, tests and scans the app, then publishes it:
+
+```powershell
+git tag v1.0.1; git push origin v1.0.1
+```
+
+After a game patch, once Path of Building 2 has a new version, publish just the new data. Installed apps pick it up the next time they start:
+
+```powershell
+gh workflow run release.yml -f pob_ref=v0.28.0
+```
+
+Also update the pinned version in `.github/workflows/build.yml`, so later releases use it.
+
+To check that a download was built here from this code:
+
+```powershell
+gh attestation verify ExileBuilder.exe --repo aharrisaz/exile_builder
+```
 
 ## How it works
 
