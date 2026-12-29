@@ -2,7 +2,7 @@
 
 Puts a Path of Building 2 build into Path of Exile 2's in-game build planner.
 
-Open `ExileBuilder.exe`, paste a [pobb.in](https://pobb.in) link or a Path of Building code, check the summary and press **Save to planner**. It opens in your browser but runs only on your PC, and closes itself shortly after you close the page. You don't need Path of Building installed.
+Download `ExileBuilder.exe` from the [latest release](https://github.com/aharrisaz/exile_builder/releases/latest) and open it. Paste a [pobb.in](https://pobb.in) link or a Path of Building code, check the summary and press **Save to planner**. It opens in your browser but runs only on your PC, and closes itself shortly after you close the page. You don't need Path of Building installed.
 
 - Builds with several stages (Act 1, Act 3, Endgame…) become one planner file per stage.
 - Passives are listed in an order you can take them in: each one connects to those before it. It isn't necessarily the strongest order.
@@ -21,15 +21,7 @@ Needs Windows, [Go](https://go.dev) and a Path of Building 2 folder (by default 
 .\build.ps1
 ```
 
-## After a game patch
-
-Update Path of Building 2 first, then:
-
-```powershell
-go run ./cmd/pack -publish
-```
-
-This packs the new data, runs the tests and publishes it to this repo's `data` release. Installed apps pick it up the next time they start. The repo has to be public for that to work.
+The data pack can also be built from a checkout of Path of Building's repository: `go run ./cmd/pack -pob <folder>`. Add `-dist <folder>` to write the files that installed apps download from the `data` release.
 
 ## How it works
 

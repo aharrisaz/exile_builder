@@ -198,7 +198,11 @@ local function passives(plan, spec, exported, leftOut)
 			end
 		end
 		if e.d == math.huge then text = text .. " Not connected to your other passives." end
-		if e.out.additional_text then text = text .. " " .. clean(e.out.additional_text) end
+		-- Newer Path of Building versions add "Allocate Strength", which "Pick" above already says.
+		local extra = e.out.additional_text
+		if extra and not (node.isAttribute and override and extra == "Allocate " .. tostring(override.dn)) then
+			text = text .. " " .. clean(extra)
+		end
 		out[#out + 1] = { id = e.out.id, weapon_set = set, additional_text = text }
 	end
 	for _, e in ipairs(ascendancy) do
