@@ -1,0 +1,6 @@
+# Built from a local Path of Building install by cmd/pack
+/internal/builtin/engine.zip
+/dist/
+*.exe
+# Real builds used by the tests on this PC only
+/testdata/local/
