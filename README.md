@@ -26,7 +26,7 @@ Needs Windows, [Go](https://go.dev) and a Path of Building 2 folder (by default 
 Push a version tag. GitHub builds, tests and scans the app, then publishes it:
 
 ```powershell
-git tag v1.0.1; git push origin v1.0.1
+git tag -m "v1.0.2" v1.0.2; git push origin v1.0.2
 ```
 
 After a game patch, once Path of Building 2 has a new version, publish just the new data. Installed apps pick it up the next time they start:
