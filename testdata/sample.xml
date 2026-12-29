@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Made up for the tests: two stages, a paired skill, an item with a jewel, a disabled skill. -->
+<PathOfBuilding2>
+	<Build ascendClassName="None" className="Warrior" level="12" mainSocketGroup="1" targetVersion="0_1"/>
+	<Skills activeSkillSet="2">
+		<SkillSet id="1" title="Early">
+			<Skill enabled="true" mainActiveSkill="1">
+				<Gem enabled="true" enableGlobal1="true" gemId="Metadata/Items/Gems/SkillGemSpark" level="3" nameSpec="Spark" quality="0" skillId="SparkPlayer" variantId="Spark"/>
+			</Skill>
+		</SkillSet>
+		<SkillSet id="2" title="Late">
+			<Skill enabled="true" mainActiveSkill="1">
+				<Gem enabled="true" enableGlobal1="true" gemId="Metadata/Items/Gems/SkillGemCastOnElementalAilment" level="9" nameSpec="Cast on Elemental Ailment" quality="0" skillId="MetaCastOnElementalAilmentPlayer" variantId="CastOnElementalAilment"/>
+				<Gem enabled="true" enableGlobal1="true" gemId="Metadata/Items/Gems/SkillGemComet" level="9" nameSpec="Comet" quality="20" skillId="CometPlayer" variantId="Comet"/>
+				<Gem enabled="true" enableGlobal1="true" gemId="Metadata/Items/Gem/SupportGemImpetusTwo" level="1" nameSpec="Boundless Energy II" quality="0" skillId="SupportBoundlessEnergyPlayerTwo" variantId="BoundlessEnergySupportTwo"/>
+			</Skill>
+			<Skill enabled="false" mainActiveSkill="1">
+				<Gem enabled="true" enableGlobal1="true" gemId="Metadata/Items/Gems/SkillGemSpark" level="3" nameSpec="Spark" quality="0" skillId="SparkPlayer" variantId="Spark"/>
+			</Skill>
+		</SkillSet>
+	</Skills>
+	<Items activeItemSet="2">
+		<Item id="1">
+			Rarity: RARE
+Sample Grip
+Knightly Mitts
+Sockets: S
+Implicits: 1
+{enchant}{rune}50% increased Glory generation
+96% increased Armour
++(20-30)% to Fire Resistance
+{desecrated}+123 to maximum Life
+			<ModRange id="3" range="0.5"/>
+		</Item>
+		<Item id="2">
+			Rarity: RARE
+Sample Gem
+Ruby
+Implicits: 0
+18% increased Armour
+		</Item>
+		<ItemSet id="1" title="Early"/>
+		<ItemSet id="2" title="Late">
+			<Slot itemId="1" name="Gloves"/>
+			<Slot itemId="2" name="Gloves Jewel Socket 1"/>
+		</ItemSet>
+	</Items>
+	<Tree activeSpec="2">
+		<Spec title="Early" treeVersion="1_0" classId="6" ascendClassId="0" nodes="47175,3936"/>
+		<Spec title="Late" treeVersion="1_0" classId="6" ascendClassId="0" nodes="47175,3936,46325,33556"/>
+	</Tree>
+</PathOfBuilding2>

@@ -54,10 +54,11 @@ type slot struct {
 	Text string `json:"additional_text"`
 }
 type file struct {
-	Ascendancy string    `json:"ascendancy"`
-	Passives   []passive `json:"passives"`
-	Skills     []skill   `json:"skills"`
-	Slots      []slot    `json:"inventory_slots"`
+	Ascendancy string              `json:"ascendancy"`
+	Passives   []passive           `json:"passives"`
+	Skills     []skill             `json:"skills"`
+	Slots      []slot              `json:"inventory_slots"`
+	Links      map[string][]string `json:"links"` // from the oracle
 }
 
 func reshape(t *testing.T, v any) (f file) {
@@ -97,6 +98,25 @@ func passiveIDs(f file) []string {
 	return out
 }
 
+// checkOrder makes sure each passive touches one listed before it.
+func checkOrder(t *testing.T, stage string, list []passive, links map[string][]string) {
+	t.Helper()
+	taken := map[string]bool{}
+	for i, p := range list {
+		ok := i == 0 || strings.Contains(p.Text, "Not connected")
+		for _, other := range links[p.ID] {
+			ok = ok || taken[other] || strings.HasPrefix(other, "Ascendancy") && strings.HasSuffix(strings.TrimRight(other, "_"), "Start")
+		}
+		if !ok {
+			t.Errorf("%s: passive %d (%s) can't be reached yet", stage, i, p.ID)
+		}
+		if strings.Contains(p.Text, "Pick") && strings.Contains(p.Text, "Allocate") {
+			t.Errorf("%s: attribute named twice: %s", stage, p.Text)
+		}
+		taken[p.ID] = true
+	}
+}
+
 func local(t *testing.T, name string) (string, []byte) {
 	t.Helper()
 	p, _ := filepath.Abs(filepath.Join("..", "..", "testdata", "local", name))
@@ -108,7 +128,7 @@ func local(t *testing.T, name string) (string, []byte) {
 }
 
 func TestMatchesPathOfBuilding(t *testing.T) {
-	for _, name := range []string{"smith96.xml", "old_tree.xml", "six_stages.xml", "shared_sets.xml"} {
+	for _, name := range []string{"../sample.xml", "smith96.xml", "old_tree.xml", "six_stages.xml", "shared_sets.xml"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			path, xml := local(t, name)
@@ -157,6 +177,7 @@ func TestMatchesPathOfBuilding(t *testing.T) {
 				if len(g)+gone != len(w) || gone == 0 && strings.Join(g, " ") != strings.Join(w, " ") {
 					t.Errorf("%s: %d passives + %d left out, want %d", s.Name, len(g), gone, len(w))
 				}
+				checkOrder(t, s.Name, got.Passives, want.Links)
 				have := map[string]bool{}
 				for _, k := range got.Skills {
 					have[k.key()], have[k.ID] = true, true
@@ -185,8 +206,8 @@ func TestMatchesPathOfBuilding(t *testing.T) {
 	}
 }
 
-// Checked against the planner file that was made by hand from the same link,
-// including the order of the passives.
+// Checked against the planner file that was made by hand from the same link.
+// The order is checked elsewhere, because it changes with the game's tree data.
 func TestMatchesReferenceFile(t *testing.T) {
 	t.Parallel()
 	_, xml := local(t, "smith96.xml")
@@ -203,10 +224,8 @@ func TestMatchesReferenceFile(t *testing.T) {
 	if len(got.Passives) != len(want.Passives) {
 		t.Fatalf("%d passives, want %d", len(got.Passives), len(want.Passives))
 	}
-	for i := range got.Passives {
-		if got.Passives[i].ID != want.Passives[i].ID || got.Passives[i].WeaponSet != want.Passives[i].WeaponSet {
-			t.Errorf("passive %d: %v, want %v", i, got.Passives[i], want.Passives[i])
-		}
+	if strings.Join(passiveIDs(got), " ") != strings.Join(passiveIDs(want), " ") {
+		t.Error("different passives")
 	}
 	keys := func(f file) (out []string) {
 		for _, s := range f.Skills {
@@ -263,5 +282,31 @@ func TestBrokenBuildFailsCleanly(t *testing.T) {
 		t.Error("no error")
 	} else {
 		t.Log(err)
+	}
+}
+
+func TestSampleBuild(t *testing.T) {
+	t.Parallel()
+	_, xml := local(t, "../sample.xml")
+	res, err := Run(context.Background(), engineDir, xml)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Stages) != 2 || res.Stages[0].Name != "Early" || res.Stages[1].Name != "Late" {
+		t.Fatalf("%+v", res.Stages)
+	}
+	late := reshape(t, res.Stages[1].Build)
+	if len(late.Skills) != 2 || len(late.Skills[0].Supports) != 1 || late.Skills[1].Text != "Level 9, 20% Quality. Socketed with Cast on Elemental Ailment" {
+		t.Errorf("skills: %+v", late.Skills)
+	}
+	if len(late.Slots) != 1 || !strings.Contains(late.Slots[0].Text, "+25% to Fire Resistance") || !strings.HasSuffix(late.Slots[0].Text, "Socketed: Sample Gem (Ruby): 18% increased Armour") {
+		t.Errorf("gear: %+v", late.Slots)
+	}
+	var order []string
+	for _, p := range late.Passives {
+		order = append(order, p.ID)
+	}
+	if got := strings.Join(order, " "); got != "marauder594 melee17 melee18 melee25" {
+		t.Errorf("passives: %s", got)
 	}
 }
