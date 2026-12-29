@@ -18,8 +18,6 @@ import (
 	"github.com/aharrisaz/exile_builder/internal/source"
 )
 
-const dataURL = "https://github.com/aharrisaz/exile_builder/releases/download/data"
-
 func main() {
 	convert.ChildMain()
 	if err := run(); err != nil {
@@ -52,7 +50,7 @@ func run() error {
 	if d := os.Getenv("EXILE_BUILDER_DOCUMENTS"); d != "" { // for tests
 		folders = planner.Folders{Builds: filepath.Join(d, "BuildPlanner"), Backups: filepath.Join(d, "Exile Builder backups")}
 	}
-	url := dataURL
+	url := pack.PublishedURL
 	if u := os.Getenv("EXILE_BUILDER_DATA_URL"); u != "" { // for tests
 		url = u
 	}

@@ -26,9 +26,9 @@ end
 local startupError = promptError()
 if startupError then error("Path of Building did not start: " .. startupError) end
 loadXML(xmlText, "import")
-if promptError() then error("The build may be damaged or incomplete.") end
+if promptError() then error("The build may be damaged or incomplete.\n" .. StripEscapes(tostring(launch.promptMsg))) end
 if not (build.treeTab and build.skillsTab and build.itemsTab and build.spec) then
-	error("The build may be damaged or incomplete.")
+	error("The build may be damaged or incomplete.\n" .. StripEscapes(tostring(launch.promptMsg)))
 end
 local treeTab, skillsTab, itemsTab = build.treeTab, build.skillsTab, build.itemsTab
 

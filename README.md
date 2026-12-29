@@ -13,6 +13,20 @@ Open `ExileBuilder.exe`, paste a [pobb.in](https://pobb.in) link or a Path of Bu
 
 Windows may warn about an unknown publisher the first time, because the app isn't signed.
 
+## Discord bot
+
+`ExileBuilderBot.exe` adds a `/build` command to your Discord server. Give it a pobb.in link, or attach a text file with a Path of Building code, and it replies with a file per stage. It works while its window is open on your PC.
+
+Setting it up, once:
+
+1. In the [Discord Developer Portal](https://discord.com/developers/applications), create a **New Application**. Its name is the bot's name.
+2. Under **Installation**, set **Install Link** to **None** and save. Then under **Bot**, turn off **Public Bot** and save, so only you can add it to servers.
+3. Under **Bot**, press **Reset Token** and copy the token. Treat it like a password.
+4. Start `ExileBuilderBot.exe` and paste the token. It is stored encrypted for your Windows account.
+5. Open the link the bot prints, and pick your server.
+
+To use another token later, run `ExileBuilderBot.exe -new-token`.
+
 ## Building it
 
 Needs Windows, [Go](https://go.dev) and a Path of Building 2 folder (by default `..\PathOfBuilding-PoE2`).

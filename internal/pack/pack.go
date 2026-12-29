@@ -24,6 +24,9 @@ import (
 // Format is raised when a new engine needs a new app to run it.
 const Format = 1
 
+// PublishedURL is the GitHub release that cmd/pack -publish uploads to.
+const PublishedURL = "https://github.com/aharrisaz/exile_builder/releases/download/data"
+
 const maxZip, maxUnpacked = 200 << 20, 1 << 30
 
 // Info describes an engine. File and SHA256 are only set in the published engine.json.

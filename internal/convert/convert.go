@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -48,9 +49,7 @@ func (r Result) SuggestedName() string {
 				s = t
 			}
 		}
-		if who = s.Ascendancy; who == "" {
-			who = s.Class
-		}
+		who = s.Who()
 	}
 	return fmt.Sprintf("%s %d", who, r.Level)
 }
@@ -98,6 +97,7 @@ func Run(ctx context.Context, engineDir string, xml []byte) (Result, error) {
 		if ctx.Err() != nil {
 			return res, errors.New("Converting took too long and was stopped.")
 		}
+		log.Printf("engine: %s", strings.TrimSpace(stderr.String()))
 		msg, _, _ := strings.Cut(strings.TrimSpace(stderr.String()), "\n")
 		if msg = luaPosition.ReplaceAllString(msg, ""); msg == "" {
 			msg = err.Error()
@@ -125,4 +125,33 @@ func Check(engineDir string) error {
 		err = errors.New("unexpected result")
 	}
 	return err
+}
+
+// File is stage i ready to save: base is the build's name, link where it came from (may be empty).
+func (r Result) File(i int, base, link string) planner.Build {
+	s := r.Stages[i]
+	b := s.Build
+	b.Name = base
+	d := s.Who() + "."
+	if len(r.Stages) == 1 {
+		d = fmt.Sprintf("Level %d %s", r.Level, d)
+	} else {
+		b.Name += " - " + s.Name
+	}
+	if link != "" {
+		d += " From " + link + "."
+	}
+	if len(s.LeftOut) > 0 {
+		d += " Not included: " + strings.Join(s.LeftOut, "; ") + "."
+	}
+	b.Description = strings.NewReplacer("{", "", "}", "", "<", "", ">", "").Replace(d)
+	return b
+}
+
+// Who is the ascendancy, or the class before ascending.
+func (s Stage) Who() string {
+	if s.Ascendancy != "" {
+		return s.Ascendancy
+	}
+	return s.Class
 }

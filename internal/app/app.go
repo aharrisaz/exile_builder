@@ -14,7 +14,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -266,24 +265,12 @@ func (a *App) convert(w http.ResponseWriter, r *http.Request) {
 	a.mu.Unlock()
 	views := []stageView{}
 	for _, s := range res.Stages {
-		class := s.Ascendancy
-		if class == "" {
-			class = s.Class
-		}
-		views = append(views, stageView{s.Name, class, s.Points, s.WeaponSetPoints, s.AscendancyPoints,
+		views = append(views, stageView{s.Name, s.Who(), s.Points, s.WeaponSetPoints, s.AscendancyPoints,
 			len(s.Build.Skills), len(s.Build.Slots), s.LeftOut, s.Notes})
 	}
 	reply(w, http.StatusOK, map[string]any{
 		"id": c.id, "name": res.SuggestedName(), "level": res.Level, "stages": views, "unused": res.Unused, "folder": a.Folders.Builds,
 	})
-}
-
-// stageName is a stage's full name: one-stage builds just use the build's name.
-func stageName(base string, c *converted, i int) string {
-	if len(c.result.Stages) == 1 {
-		return base
-	}
-	return base + " - " + c.result.Stages[i].Name
 }
 
 func (a *App) save(w http.ResponseWriter, r *http.Request) {
@@ -323,8 +310,7 @@ func (a *App) save(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadRequest, "That stage doesn't exist.")
 			return
 		}
-		b := c.result.Stages[i].Build
-		b.Name = stageName(base, c, i)
+		b := c.result.File(i, base, c.link)
 		if a.Folders.Exists(b.Name) {
 			conflicts = append(conflicts, planner.FileName(b.Name))
 			if req.OnConflict == "rename" {
@@ -335,7 +321,6 @@ func (a *App) save(w http.ResponseWriter, r *http.Request) {
 			b.Name = a.Folders.FreeName(b.Name, taken)
 		}
 		used[strings.ToLower(planner.FileName(b.Name))] = true
-		b.Description = describe(c, i)
 		builds = append(builds, b)
 	}
 	if len(conflicts) > 0 && req.OnConflict == "" {
@@ -364,25 +349,6 @@ func (a *App) save(w http.ResponseWriter, r *http.Request) {
 		out["backups"] = a.Folders.Backups
 	}
 	reply(w, http.StatusOK, out)
-}
-
-func describe(c *converted, i int) string {
-	s := c.result.Stages[i]
-	who := s.Ascendancy
-	if who == "" {
-		who = s.Class
-	}
-	d := who + "."
-	if len(c.result.Stages) == 1 {
-		d = "Level " + strconv.Itoa(c.result.Level) + " " + d
-	}
-	if c.link != "" {
-		d += " From " + c.link + "."
-	}
-	if len(s.LeftOut) > 0 {
-		d += " Not included: " + strings.Join(s.LeftOut, "; ") + "."
-	}
-	return strings.NewReplacer("{", "", "}", "", "<", "", ">", "").Replace(d)
 }
 
 func (a *App) openFolder(w http.ResponseWriter, r *http.Request) {
