@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exile Builder</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1>Exile Builder</h1>
+    <p>Put a Path of Building 2 build into the in-game planner.</p>
+  </header>
+
+  <form id="convert">
+    <label for="input">pobb.in link or Path of Building code</label>
+    <textarea id="input" rows="3" spellcheck="false" autocomplete="off" placeholder="https://pobb.in/…" autofocus></textarea>
+    <button id="convertButton">Convert</button>
+  </form>
+  <p id="message" role="status" aria-live="polite"></p>
+
+  <section id="result" hidden>
+    <h2 id="resultTitle" tabindex="-1"></h2>
+    <label for="name">Name in the planner</label>
+    <input id="name" maxlength="100" autocomplete="off">
+    <fieldset>
+      <legend id="stagesLegend"></legend>
+      <div id="stages"></div>
+    </fieldset>
+    <div id="unused"></div>
+    <button id="save" type="button">Save to planner</button>
+    <div id="conflict" role="alert" hidden>
+      <p id="conflictText"></p>
+      <button id="replace" type="button">Replace and keep a backup</button>
+      <button id="rename" type="button" class="quiet">Save under a new name</button>
+      <button id="cancel" type="button" class="quiet">Cancel</button>
+    </div>
+    <div id="saved" role="status" aria-live="polite"></div>
+  </section>
+
+  <footer>
+    <span id="data">Checking game data…</span>
+    <button id="openFolder" type="button" class="link">Open planner folder</button>
+  </footer>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
