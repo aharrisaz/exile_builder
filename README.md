@@ -47,4 +47,6 @@ gh attestation verify ExileBuilder.exe --repo aharrisaz/exile_builder
 
 The app carries a trimmed copy of Path of Building's own Lua code and game data, and runs it in a separate hidden process. `engine/convert.lua` starts from Path of Building's own planner export, then orders the passives and adds what that export leaves out. The tests compare the result with the untouched export; those that need real builds read them from `testdata/local`, which is not in the repo.
 
-Path of Building Community is MIT licensed; its licence is inside the data pack. Game data belongs to Grinding Gear Games. This project isn't affiliated with either.
+## License
+
+This project is [MIT licensed](LICENSE). So is Path of Building Community; its license is inside the data pack. Game data belongs to Grinding Gear Games. This project isn't affiliated with either.
