@@ -7,6 +7,7 @@ Download `ExileBuilder.exe` from the [latest release](https://github.com/aharris
 - Builds with several stages (Act 1, Act 3, Endgame…) become one planner file per stage.
 - Passives are listed in an order you can take them in: each one connects to those before it. It isn't necessarily the strongest order.
 - Gear shows the full name and stats. Jewels are listed with their socket.
+- Press **Edit** on a stage to change its gems, gear and notes before saving, or to rename or copy it. The passives themselves can't be changed; do that in Path of Building.
 - Disabled skills are skipped, and basic attacks are only kept when they have supports.
 - Anything that can't be converted is listed under "Left out".
 - Replacing a build keeps the old one in `Documents\Exile Builder backups`.
@@ -26,7 +27,7 @@ Needs Windows, [Go](https://go.dev) and a Path of Building 2 folder (by default 
 Push a version tag. GitHub builds, tests and scans the app, then publishes it:
 
 ```powershell
-git tag -m "v1.0.2" v1.0.2; git push origin v1.0.2
+git tag -m "v1.1.1" v1.1.1; git push origin v1.1.1
 ```
 
 After a game patch, once Path of Building 2 has a new version, publish just the new data. Installed apps pick it up the next time they start:

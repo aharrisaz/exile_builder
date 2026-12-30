@@ -29,13 +29,45 @@ type Stage struct {
 	AscendancyPoints int           `json:"ascendancy_points"`
 	LeftOut          []string      `json:"left_out"`
 	Notes            []string      `json:"notes"`
+	PassiveNames     []string      `json:"passive_names"` // one for each of Build.Passives
 	Build            planner.Build `json:"build"`
 }
 
 type Result struct {
-	Level  int      `json:"level"`
-	Stages []Stage  `json:"stages"`
-	Unused []string `json:"unused"`
+	Level   int      `json:"level"`
+	Stages  []Stage  `json:"stages"`
+	Unused  []string `json:"unused"`
+	Catalog Catalog  `json:"catalog"`
+}
+
+// Catalog is what the editor can pick from.
+type Catalog struct {
+	Gems  []Gem  `json:"gems"`
+	Slots []Slot `json:"slots"`
+	Items []Item `json:"items"`
+}
+
+type Gem struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Support bool   `json:"support"`
+	Hidden  bool   `json:"hidden,omitempty"` // known, but not worth offering
+}
+
+// Slot is a gear slot. Accepts lists the item places that fit it.
+type Slot struct {
+	ID      string   `json:"id"`
+	X       int      `json:"x"`
+	Name    string   `json:"name"`
+	Accepts []string `json:"accepts"`
+}
+
+// Item is a unique (with Base and Mods) or a base type.
+type Item struct {
+	Name  string   `json:"name"`
+	Base  string   `json:"base,omitempty"`
+	Place string   `json:"place"`
+	Mods  []string `json:"mods"`
 }
 
 // SuggestedName is used when the build doesn't come with a name.
