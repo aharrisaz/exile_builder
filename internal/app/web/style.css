@@ -17,7 +17,7 @@ h1 { margin: 0; font-size: 28px; line-height: 1.2; }
 h2 { margin: 0 0 16px; font-size: 20px; outline: none; }
 header p { margin: 4px 0 28px; color: var(--muted); }
 label, legend { display: block; margin-bottom: 6px; padding: 0; font-weight: 600; }
-textarea, input:not([type=checkbox]) {
+textarea, select, input:not([type=checkbox]) {
   width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px;
   background: var(--panel); color: inherit; font: inherit;
 }
@@ -34,14 +34,35 @@ button.link { margin: 0; padding: 0; border: 0; background: none; color: var(--a
 #message { min-height: 24px; margin: 12px 0; }
 .error { color: var(--bad); }
 #result { margin-top: 12px; padding: 24px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
-#result input:not([type=checkbox]) { background: var(--bg); }
+#result :is(textarea, select, input:not([type=checkbox])) { background: var(--bg); }
 fieldset { margin: 20px 0 0; padding: 0; border: 0; min-width: 0; }
-.stage { display: grid; grid-template-columns: auto 1fr; column-gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
-.stage input { width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--accent); }
-.stage label { margin: 0; overflow-wrap: anywhere; }
-.stage .detail { grid-column: 2; min-width: 0; color: var(--muted); font-size: 14px; }
+.stage { display: grid; grid-template-columns: auto 1fr auto; column-gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.stage > input { width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--accent); }
+.stage > label { margin: 0; overflow-wrap: anywhere; }
+.stage > .detail { grid-column: 2 / -1; min-width: 0; color: var(--muted); font-size: 14px; }
 .stage ul, #unused ul { margin: 2px 0 0; padding-left: 18px; }
 .left-out { margin-top: 6px; color: var(--bad); overflow-wrap: anywhere; }
+button.small { margin: 0; padding: 4px 10px; font-size: 14px; background: none; color: var(--accent); border-color: var(--line); }
+.panel { grid-column: 1 / -1; min-width: 0; margin-top: 14px; }
+.panel textarea, .panel select, .panel input { padding: 6px 10px; font-size: 14px; }
+.section { margin-top: 22px; }
+.section h3, .section summary { margin: 0 0 8px; font-size: 16px; font-weight: 600; }
+.section summary { cursor: pointer; }
+details.section > input { margin-bottom: 10px; }
+.card { margin-bottom: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.row > strong, .row > span { flex: 0 0 200px; min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
+.row > strong { font-size: 15px; }
+.row > input { flex: 1; min-width: 0; }
+.row > strong + button { margin-left: auto; }
+.supports { padding-left: 14px; }
+.card > textarea { margin-bottom: 8px; }
+.picker .error { font-size: 14px; }
+ (max-width: 560px) {
+  .row { flex-wrap: wrap; }
+  .row > strong, .row > span { flex: 1 1 60%; }
+  .row > input { flex: 1 1 100%; order: 1; }
+}
 #unused { color: var(--muted); font-size: 14px; }
 #conflict { margin-top: 16px; padding: 14px 16px; border: 1px solid var(--accent); border-radius: 8px; }
 #conflict p { margin: 0; overflow-wrap: anywhere; }

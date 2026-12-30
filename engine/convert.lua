@@ -172,7 +172,7 @@ local function passives(plan, spec, exported, leftOut)
 	table.sort(main, order)
 	table.sort(ascendancy, order)
 
-	local out, points, setPoints, ascPoints = array(), 0, {}, 0
+	local out, names, points, setPoints, ascPoints = array(), array(), 0, {}, 0
 	local overrides = spec.hashOverrides or {}
 	for _, e in ipairs(main) do
 		local node, set, text = e.node, e.out.weapon_set or 0
@@ -204,6 +204,7 @@ local function passives(plan, spec, exported, leftOut)
 			text = text .. " " .. clean(extra)
 		end
 		out[#out + 1] = { id = e.out.id, weapon_set = set, additional_text = text }
+		names[#names + 1] = clean(node.isAttribute and override and (override.dn or override.name) or node.dn)
 	end
 	for _, e in ipairs(ascendancy) do
 		if e.node.type ~= "AscendClassStart" then
@@ -211,6 +212,7 @@ local function passives(plan, spec, exported, leftOut)
 			local text = s_format("Ascendancy point %d. %s.", ascPoints, clean(e.node.dn))
 			if e.out.additional_text then text = text .. " " .. clean(e.out.additional_text) end
 			out[#out + 1] = { id = e.out.id, additional_text = text }
+			names[#names + 1] = clean(e.node.dn)
 		end
 	end
 	for _, id in ipairs(xmlSpecNodes[plan.spec] or {}) do
@@ -218,7 +220,7 @@ local function passives(plan, spec, exported, leftOut)
 			leftOut[#leftOut + 1] = "Passive: number " .. id .. " (not recognised)"
 		end
 	end
-	return out, points, setPoints, ascPoints
+	return out, names, points, setPoints, ascPoints
 end
 
 --------------------------------------------------------------------- skills
@@ -326,6 +328,85 @@ local function gear(itemSet, exported, leftOut)
 	return out
 end
 
+-------------------------------------------------------------------- catalog
+-- What the app's editor can pick from: gems, gear slots and items.
+local slotLabels = { ["Weapon 1"] = "Weapon", ["Weapon 2"] = "Offhand", ["Weapon 1 Swap"] = "Weapon, second set", ["Weapon 2 Swap"] = "Offhand, second set",
+	["Weapon 1 Set 3"] = "Weapon, third set", ["Weapon 2 Set 3"] = "Offhand, third set", ["Flask 1"] = "Life flask", ["Flask 2"] = "Mana flask" }
+
+local function slotAccepts(slotName)
+	if slotName:match("^Weapon 1") then return array { "weapon", "either" } end
+	if slotName:match("^Weapon 2") then return array { "offhand", "either" } end
+	if slotLabels[slotName] then return array { slotLabels[slotName] } end
+	return array { (slotName:gsub(" %d+$", "")) }
+end
+local function itemPlace(base, baseName)
+	if base.type == "Shield" or base.type == "Quiver" or base.type == "Focus" then return "offhand" end
+	if base.type == "Flask" then return baseName:match("Mana Flask") and "Mana flask" or "Life flask" end
+	if base.weapon or base.type == "Wand" or base.type == "Sceptre" or base.type == "Staff" then
+		return (base.type:match("^One Hand") or base.type == "Wand" or base.type == "Sceptre" or base.type == "Dagger" or base.type == "Claw") and "either" or "weapon"
+	end
+	return base.type
+end
+
+local function catalog()
+	local gems, best = array(), {}
+	for gameId, variants in pairs(data.gemsByGameId) do
+		local _, gem = next(variants)
+		local support = gem.grantedEffect and gem.grantedEffect.support and true or false
+		local out = { id = gameId, name = clean(gem.name), support = support }
+		-- Copies that items and monsters grant are named, but not offered.
+		out.hidden = gameId:match("SkillGemUnique") ~= nil or gameId:match("PlayerDefault") ~= nil
+		gems[#gems + 1] = out
+		local key = tostring(support) .. out.name
+		local other = best[key]
+		if not out.hidden then
+			if other and (#other.id < #gameId or #other.id == #gameId and other.id < gameId) then
+				out.hidden = true
+			else
+				if other then other.hidden = true end
+				best[key] = out
+			end
+		end
+	end
+	table.sort(gems, function(a, b) if a.name ~= b.name then return a.name < b.name end return a.id < b.id end)
+
+	local places, slots, items = {}, array(), array()
+	for slotName, slot in pairs(data.buildFileInventorySlotMap) do
+		local accepts = slotAccepts(slotName)
+		for _, place in ipairs(accepts) do places[place] = true end
+		slots[#slots + 1] = { id = slot.id, x = slot.slot_x, name = slotLabels[slotName] or slotName, accepts = accepts }
+	end
+	table.sort(slots, function(a, b)
+		local ra, rb = slotRank[a.id] or 99, slotRank[b.id] or 99
+		if ra ~= rb then return ra < rb end
+		return a.x < b.x
+	end)
+	for baseName, base in pairs(data.itemBases) do
+		local place = itemPlace(base, baseName)
+		if places[place] and not base.hidden then items[#items + 1] = { name = clean(baseName), place = place, mods = array() } end
+	end
+	for _, list in pairs(data.uniques) do
+		for _, raw in pairs(list) do
+			local ok, item = pcall(function() return new("Item"):Item(raw, "UNIQUE", true) end)
+			local place = ok and item.base and item.title and itemPlace(item.base, item.baseName)
+			if place and places[place] then
+				local mods = array()
+				for _, lines in ipairs { item.enchantModLines, item.runeModLines, item.implicitModLines, item.explicitModLines } do
+					for _, modLine in ipairs(lines) do
+						if modLine.line and modLine.line ~= "" and item:GetModLineVariantCount(modLine) > 0 then mods[#mods + 1] = clean(modLine.line) end
+					end
+				end
+				items[#items + 1] = { name = clean(item.title), base = clean(item.baseName), place = place, mods = mods }
+			end
+		end
+	end
+	table.sort(items, function(a, b)
+		if a.name ~= b.name then return a.name < b.name end
+		return (a.base or "") < (b.base or "")
+	end)
+	return { gems = gems, slots = slots, items = items }
+end
+
 ----------------------------------------------------------------------- main
 local stages = array()
 for _, plan in ipairs(plans) do
@@ -338,8 +419,8 @@ for _, plan in ipairs(plans) do
 	local spec = treeTab.specList[plan.spec]
 	local leftOut = array()
 	local root = Export.BuildTable(build, { name = plan.name }, { specIndex = plan.spec, skillSetId = plan.skills, itemSetId = plan.items })
-	local points, setPoints, ascPoints
-	root.passives, points, setPoints, ascPoints = passives(plan, spec, root.passives, leftOut)
+	local names, points, setPoints, ascPoints
+	root.passives, names, points, setPoints, ascPoints = passives(plan, spec, root.passives, leftOut)
 	root.skills = skills(leftOut)
 	root.inventory_slots = gear(itemsTab.itemSets[plan.items], root.inventory_slots, leftOut)
 	if spec.treeVersion ~= latestTreeVersion then
@@ -349,7 +430,7 @@ for _, plan in ipairs(plans) do
 	table.sort(leftOut)
 	local ascName = spec.curAscendClassName
 	stages[#stages + 1] = {
-		name = plan.name, active = plan.active, build = root, left_out = leftOut, notes = plan.notes,
+		name = plan.name, active = plan.active, build = root, passive_names = names, left_out = leftOut, notes = plan.notes,
 		class = clean(spec.curClassName), ascendancy = ascName ~= "None" and clean(ascName) or nil,
 		points = points, weapon_set_points = math.max(setPoints[1] or 0, setPoints[2] or 0), ascendancy_points = ascPoints,
 	}
@@ -362,4 +443,4 @@ end
 for _, id in ipairs(skillsTab.skillSetOrderList) do
 	if not usedSets.skill[id] then unused[#unused + 1] = "Skill set \"" .. plain(title(skillsTab.skillSets[id])) .. "\" doesn't belong to any passive tree" end
 end
-finish({ level = build.characterLevel, stages = stages, unused = unused })
+finish({ level = build.characterLevel, stages = stages, unused = unused, catalog = catalog() })

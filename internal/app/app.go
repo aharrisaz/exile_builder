@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/aharrisaz/exile_builder/internal/convert"
+	"github.com/aharrisaz/exile_builder/internal/edit"
 	"github.com/aharrisaz/exile_builder/internal/pack"
 	"github.com/aharrisaz/exile_builder/internal/planner"
 	"github.com/aharrisaz/exile_builder/internal/source"
@@ -43,7 +44,7 @@ type App struct {
 	lastSeen time.Time
 	data     dataStatus
 	watchers map[chan struct{}]bool
-	last     *converted
+	recent   []*converted // newest last
 
 	converting sync.Mutex
 }
@@ -53,6 +54,9 @@ type dataStatus struct {
 	PoB   string `json:"pob"`
 	Tree  string `json:"tree"`
 }
+
+// Builds from other tabs stay usable until this many newer ones were converted.
+const keepRecent = 10
 
 type converted struct {
 	id     string
@@ -230,10 +234,11 @@ type stageView struct {
 	Points     int      `json:"points"`
 	SetPoints  int      `json:"set_points"`
 	Ascendancy int      `json:"ascendancy_points"`
-	Skills     int      `json:"skills"`
-	Gear       int      `json:"gear"`
 	LeftOut    []string `json:"left_out"`
 	Notes      []string `json:"notes"`
+	// Names of the passives, in the same order as their notes in Edit.
+	Passives []string   `json:"passives"`
+	Edit     edit.Stage `json:"edit"`
 }
 
 func (a *App) convert(w http.ResponseWriter, r *http.Request) {
@@ -262,35 +267,40 @@ func (a *App) convert(w http.ResponseWriter, r *http.Request) {
 	}
 	c := &converted{id: randomHex(), link: link, result: res}
 	a.mu.Lock()
-	a.last = c
+	a.recent = append(a.recent, c)
+	if len(a.recent) > keepRecent {
+		a.recent = a.recent[1:]
+	}
 	a.mu.Unlock()
 	views := []stageView{}
 	for _, s := range res.Stages {
+		e, err := edit.View(s)
+		if err != nil {
+			log.Print("edit: ", err)
+			fail(w, http.StatusInternalServerError, "Couldn't read the converted build.")
+			return
+		}
 		class := s.Ascendancy
 		if class == "" {
 			class = s.Class
 		}
 		views = append(views, stageView{s.Name, class, s.Points, s.WeaponSetPoints, s.AscendancyPoints,
-			len(s.Build.Skills), len(s.Build.Slots), s.LeftOut, s.Notes})
+			s.LeftOut, s.Notes, s.PassiveNames, e})
 	}
 	reply(w, http.StatusOK, map[string]any{
-		"id": c.id, "name": res.SuggestedName(), "level": res.Level, "stages": views, "unused": res.Unused, "folder": a.Folders.Builds,
+		"id": c.id, "name": res.SuggestedName(), "level": res.Level, "stages": views, "unused": res.Unused, "catalog": res.Catalog, "folder": a.Folders.Builds,
 	})
-}
-
-// stageName is a stage's full name: one-stage builds just use the build's name.
-func stageName(base string, c *converted, i int) string {
-	if len(c.result.Stages) == 1 {
-		return base
-	}
-	return base + " - " + c.result.Stages[i].Name
 }
 
 func (a *App) save(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		ID         string
-		Name       string
-		Stages     []int
+		ID     string
+		Name   string
+		Stages []struct {
+			From int // the converted stage this one started as
+			Save bool
+			edit.Stage
+		}
 		OnConflict string `json:"on_conflict"` // "", replace or rename
 	}
 	if !read(w, r, &req) {
@@ -299,9 +309,14 @@ func (a *App) save(w http.ResponseWriter, r *http.Request) {
 	a.converting.Lock()
 	defer a.converting.Unlock()
 	a.mu.Lock()
-	c := a.last
+	var c *converted
+	for _, r := range a.recent {
+		if r.id == req.ID {
+			c = r
+		}
+	}
 	a.mu.Unlock()
-	if c == nil || c.id != req.ID {
+	if c == nil {
 		fail(w, http.StatusConflict, "This build was replaced by a newer one. Convert it again.")
 		return
 	}
@@ -310,21 +325,32 @@ func (a *App) save(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnprocessableEntity, "Give the build a name first.")
 		return
 	}
-	if len(req.Stages) == 0 {
-		fail(w, http.StatusUnprocessableEntity, "Tick at least one stage to save.")
-		return
-	}
 	used := map[string]bool{}
 	taken := func(name string) bool { return used[strings.ToLower(planner.FileName(name))] }
 	var builds []planner.Build
 	conflicts := []string{}
-	for _, i := range req.Stages {
-		if i < 0 || i >= len(c.result.Stages) {
+	for _, s := range req.Stages {
+		if !s.Save {
+			continue
+		}
+		if s.From < 0 || s.From >= len(c.result.Stages) {
 			fail(w, http.StatusBadRequest, "That stage doesn't exist.")
 			return
 		}
-		b := c.result.Stages[i].Build
-		b.Name = stageName(base, c, i)
+		b, edited, err := edit.Apply(c.result.Stages[s.From], c.result.Catalog, s.Stage)
+		if err != nil {
+			fail(w, http.StatusUnprocessableEntity, "Couldn't save the changes: "+err.Error()+".")
+			return
+		}
+		b.Name = base
+		if len(req.Stages) > 1 { // one-stage builds just use the build's name
+			stage := strings.TrimSpace(s.Name)
+			if stage == "" {
+				fail(w, http.StatusUnprocessableEntity, "Give every stage a name first.")
+				return
+			}
+			b.Name = base + " - " + stage
+		}
 		if a.Folders.Exists(b.Name) {
 			conflicts = append(conflicts, planner.FileName(b.Name))
 			if req.OnConflict == "rename" {
@@ -335,8 +361,12 @@ func (a *App) save(w http.ResponseWriter, r *http.Request) {
 			b.Name = a.Folders.FreeName(b.Name, taken)
 		}
 		used[strings.ToLower(planner.FileName(b.Name))] = true
-		b.Description = describe(c, i)
+		b.Description = describe(c, s.From, edited)
 		builds = append(builds, b)
+	}
+	if len(builds) == 0 {
+		fail(w, http.StatusUnprocessableEntity, "Tick at least one stage to save.")
+		return
 	}
 	if len(conflicts) > 0 && req.OnConflict == "" {
 		reply(w, http.StatusConflict, map[string]any{"conflicts": conflicts})
@@ -366,7 +396,7 @@ func (a *App) save(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, out)
 }
 
-func describe(c *converted, i int) string {
+func describe(c *converted, i int, edited bool) string {
 	s := c.result.Stages[i]
 	who := s.Ascendancy
 	if who == "" {
@@ -378,6 +408,9 @@ func describe(c *converted, i int) string {
 	}
 	if c.link != "" {
 		d += " From " + c.link + "."
+	}
+	if edited {
+		d += " Changed in Exile Builder."
 	}
 	if len(s.LeftOut) > 0 {
 		d += " Not included: " + strings.Join(s.LeftOut, "; ") + "."
