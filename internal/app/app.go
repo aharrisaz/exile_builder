@@ -1,4 +1,4 @@
-// Package app serves the page people use, on this computer only.
+// Package app is what the window shows and does.
 package app
 
 import (
@@ -10,7 +10,6 @@ import (
 	"errors"
 	"io/fs"
 	"log"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -33,29 +32,24 @@ type App struct {
 	Store   *pack.Store
 	Fetcher *source.Fetcher
 	Folders planner.Folders
-	// IdleExit stops the app this long after its last page is closed.
-	IdleExit time.Duration
 
-	token string
-	host  string
+	mu      sync.Mutex
+	unsaved bool
+	data    dataStatus
+	changed chan struct{} // closed when data changes
+	recent  []*converted  // newest last
 
-	mu       sync.Mutex
-	pages    int
-	lastSeen time.Time
-	data     dataStatus
-	watchers map[chan struct{}]bool
-	recent   []*converted // newest last
-
-	converting sync.Mutex
+	working sync.Mutex // held while converting or saving
 }
 
 type dataStatus struct {
-	State string `json:"state"` // checking, updated, current, offline, old_app
-	PoB   string `json:"pob"`
-	Tree  string `json:"tree"`
+	Version int    `json:"version"` // goes up with every change
+	State   string `json:"state"`   // checking, updated, current, offline, old_app
+	PoB     string `json:"pob"`
+	Tree    string `json:"tree"`
 }
 
-// Builds from other tabs stay usable until this many newer ones were converted.
+// Older builds are forgotten.
 const keepRecent = 10
 
 type converted struct {
@@ -64,37 +58,18 @@ type converted struct {
 	result convert.Result
 }
 
-// Serve runs until the page has been closed for IdleExit. ready gets the page's address.
-func (a *App) Serve(ready func(url string)) error {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return err
-	}
-	a.token = randomHex()
-	a.host = l.Addr().String()
-	a.watchers = map[chan struct{}]bool{}
-	a.lastSeen = time.Now().Add(time.Minute) // allow for a slow browser start
-	a.data = dataStatus{State: "checking"}
-	srv := &http.Server{Handler: a.handler(), ReadHeaderTimeout: 10 * time.Second}
-	go a.refreshData()
-	go func() {
-		for range time.Tick(time.Second) {
-			a.mu.Lock()
-			idle := a.pages == 0 && time.Since(a.lastSeen) > a.IdleExit
-			a.mu.Unlock()
-			// Never stop halfway through a conversion or a save.
-			if idle && a.converting.TryLock() {
-				srv.Close()
-				return
-			}
-		}
-	}()
-	ready("http://" + a.host + "/?key=" + a.token)
-	if err := srv.Serve(l); !errors.Is(err, http.ErrServerClosed) {
-		return err
-	}
-	return nil
+// Start looks for newer game data in the background.
+func (a *App) Start() { go a.refreshData() }
+
+// Unsaved tells whether closing now would lose changes.
+func (a *App) Unsaved() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.unsaved
 }
+
+// Finish waits for a save that is still being written and allows no new one.
+func (a *App) Finish() { a.working.Lock() }
 
 func randomHex() string {
 	b := make([]byte, 16)
@@ -102,36 +77,18 @@ func randomHex() string {
 	return hex.EncodeToString(b)
 }
 
-// Other websites open in the same browser must not be able to use this app:
-// the Host check stops DNS tricks and the key is only known to our own page.
-func (a *App) handler() http.Handler {
+// Handler answers the window. It must never be served on a network.
+func (a *App) Handler() http.Handler {
 	static, _ := fs.Sub(web, "web")
 	mux := http.NewServeMux()
 	mux.Handle("GET /", http.FileServerFS(static))
-	api := func(pattern string, h http.HandlerFunc) {
-		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
-			key := r.Header.Get("X-Key")
-			if key == "" {
-				key = r.URL.Query().Get("key")
-			}
-			if key != a.token {
-				fail(w, http.StatusForbidden, "This page is out of date. Open Exile Builder again.")
-				return
-			}
-			h(w, r)
-		})
-	}
-	api("GET /api/events", a.events)
-	api("POST /api/convert", a.convert)
-	api("POST /api/save", a.save)
-	api("POST /api/open-folder", a.openFolder)
+	mux.HandleFunc("GET /api/data", a.gameData)
+	mux.HandleFunc("POST /api/convert", a.convert)
+	mux.HandleFunc("POST /api/save", a.save)
+	mux.HandleFunc("POST /api/unsaved", a.setUnsaved)
+	mux.HandleFunc("POST /api/open-folder", a.openFolder)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Host != a.host {
-			http.Error(w, "forbidden", http.StatusForbidden)
-			return
-		}
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'")
-		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("Cache-Control", "no-store")
 		mux.ServeHTTP(w, r)
 	})
@@ -155,37 +112,25 @@ func read(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 
-// events keeps a connection open so the app knows the page is still there, and
-// tells the page how the game data check went.
-func (a *App) events(w http.ResponseWriter, r *http.Request) {
-	changed := make(chan struct{}, 1)
-	a.mu.Lock()
-	a.pages++
-	a.watchers[changed] = true
-	a.mu.Unlock()
-	defer func() {
-		a.mu.Lock()
-		a.pages--
-		a.lastSeen = time.Now()
-		delete(a.watchers, changed)
-		a.mu.Unlock()
-	}()
-	w.Header().Set("Content-Type", "text/event-stream")
-	rc := http.NewResponseController(w)
-	beat := time.NewTicker(15 * time.Second)
-	defer beat.Stop()
+// gameData tells how the game data check went. It answers once there is
+// something newer than the version the page already has.
+func (a *App) gameData(w http.ResponseWriter, r *http.Request) {
+	seen, _ := strconv.Atoi(r.URL.Query().Get("seen"))
 	for {
 		a.mu.Lock()
-		b, _ := json.Marshal(a.data)
+		if a.changed == nil {
+			a.changed = make(chan struct{})
+		}
+		data, changed := a.data, a.changed
 		a.mu.Unlock()
-		if _, err := w.Write([]byte("data: " + string(b) + "\n\n")); err != nil || rc.Flush() != nil {
+		if data.Version > seen {
+			reply(w, http.StatusOK, data)
 			return
 		}
 		select {
+		case <-changed:
 		case <-r.Context().Done():
 			return
-		case <-changed:
-		case <-beat.C:
 		}
 	}
 }
@@ -193,13 +138,22 @@ func (a *App) events(w http.ResponseWriter, r *http.Request) {
 func (a *App) setData(state string, i pack.Info) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.data = dataStatus{state, i.PoB, i.Tree}
-	for c := range a.watchers {
-		select {
-		case c <- struct{}{}:
-		default:
-		}
+	a.data = dataStatus{a.data.Version + 1, state, i.PoB, i.Tree}
+	if a.changed != nil {
+		close(a.changed)
+		a.changed = nil
 	}
+}
+
+func (a *App) setUnsaved(w http.ResponseWriter, r *http.Request) {
+	var req struct{ Unsaved bool }
+	if !read(w, r, &req) {
+		return
+	}
+	a.mu.Lock()
+	a.unsaved = req.Unsaved
+	a.mu.Unlock()
+	reply(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func (a *App) refreshData() {
@@ -246,8 +200,8 @@ func (a *App) convert(w http.ResponseWriter, r *http.Request) {
 	if !read(w, r, &req) {
 		return
 	}
-	a.converting.Lock()
-	defer a.converting.Unlock()
+	a.working.Lock()
+	defer a.working.Unlock()
 	xml, link, err := a.Fetcher.Resolve(r.Context(), req.Input)
 	if err != nil {
 		fail(w, http.StatusUnprocessableEntity, err.Error())
@@ -306,8 +260,8 @@ func (a *App) save(w http.ResponseWriter, r *http.Request) {
 	if !read(w, r, &req) {
 		return
 	}
-	a.converting.Lock()
-	defer a.converting.Unlock()
+	a.working.Lock()
+	defer a.working.Unlock()
 	a.mu.Lock()
 	var c *converted
 	for _, r := range a.recent {
