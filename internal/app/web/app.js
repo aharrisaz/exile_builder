@@ -1,12 +1,9 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
-// Reloading keeps working because the key stays in this tab only.
-const key = new URLSearchParams(location.search).get("key") || sessionStorage.getItem("key") || "";
-sessionStorage.setItem("key", key);
-history.replaceState(null, "", "/");
-
 let build = null; // what the app sent
-let stages = [];  // what the page edits: { from, save, open, name, passives, skills, gear }
+let stages = [];  // what the page edits: { from, save, name, passives, skills, gear }
+let current = null; // the stage in the editor
+let tab = 0;
 let dirty = false;
 
 function el(tag, text, className) {
@@ -23,12 +20,7 @@ function list(items, className) {
 const count = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 
 async function post(path, body) {
-  let r;
-  try {
-    r = await fetch(path, { method: "POST", headers: { "X-Key": key }, body: JSON.stringify(body || {}) });
-  } catch {
-    throw new Error("Exile Builder has stopped. Open it again.");
-  }
+  const r = await fetch(path, { method: "POST", body: JSON.stringify(body || {}) });
   const data = await r.json();
   if (data.error) throw new Error(data.error);
   return data;
@@ -38,15 +30,32 @@ function say(text, isError) {
   $("message").className = isError ? "error" : "";
 }
 
+// Shows a question and resolves to the chosen value, or null for Esc.
+function ask(text, choices) {
+  const d = $("dialog");
+  $("dialogText").textContent = text;
+  return new Promise((resolve) => {
+    let chosen = null;
+    $("dialogButtons").replaceChildren(...choices.map(([name, value]) => {
+      const b = el("button", name);
+      b.type = "button";
+      b.addEventListener("click", () => { chosen = value; d.close(); });
+      return b;
+    }));
+    d.addEventListener("close", () => resolve(chosen), { once: true });
+    d.showModal();
+  });
+}
+
 $("convert").addEventListener("submit", async (e) => {
   e.preventDefault();
-  if (dirty && !confirm("Convert a new build? Your unsaved changes will be lost.")) return;
-  $("result").hidden = true;
+  if ($("convertButton").disabled) return;
+  if (dirty && !await ask("Convert a new build? Your unsaved changes will be lost.", [["Convert", true], ["Keep editing", false]])) return;
   $("convertButton").disabled = true;
   say("Converting… this usually takes a few seconds.");
   try {
     build = await post("/api/convert", { input: $("input").value });
-    dirty = false;
+    setDirty(false);
     say("");
     show();
   } catch (err) {
@@ -55,25 +64,21 @@ $("convert").addEventListener("submit", async (e) => {
     $("convertButton").disabled = false;
   }
 });
-$("input").addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !e.shiftKey) {
-    e.preventDefault();
-    if (!$("convertButton").disabled) $("convert").requestSubmit();
-  }
-});
 
 function show() {
-  stages = build.stages.map((s, i) => ({ from: i, save: true, open: false, ...s.edit }));
+  stages = build.stages.map((s, i) => ({ from: i, save: true, ...s.edit }));
+  current = stages[0];
+  tab = 0;
   prepareCatalog();
-  $("resultTitle").textContent = build.name;
   $("name").value = build.name;
-  showStages();
   $("unused").replaceChildren();
   if (build.unused.length) $("unused").append(el("div", "Not saved:"), list(build.unused));
-  $("conflict").hidden = true;
   $("saved").replaceChildren();
+  $("welcome").hidden = true;
   $("result").hidden = false;
-  $("resultTitle").focus();
+  showStages();
+  showEditor();
+  $("stages").querySelector("button").focus();
 }
 
 // ---- editing ----
@@ -95,14 +100,24 @@ const gemName = (id) => gems.get(id)?.name || id.split("/").pop();
 const slotName = (g) => slotInfo.get(place(g.id, g.x))?.name || g.id;
 const itemLabel = (i) => i.base ? `${i.name} (${i.base})` : i.name;
 
-function touch() { dirty = true; edits++; }
-window.addEventListener("beforeunload", (e) => { if (dirty) e.preventDefault(); });
+function setDirty(now) {
+  if (now === dirty) return;
+  dirty = now;
+  post("/api/unsaved", { unsaved: now }); // so closing the window can ask first
+}
+function touch() { edits++; setDirty(true); }
 
 function button(text, onClick, label) {
   const b = el("button", text, "small");
   b.type = "button";
   if (label) b.setAttribute("aria-label", label);
   b.addEventListener("click", onClick);
+  return b;
+}
+function removeButton(what, onClick) {
+  const b = button("×", onClick, `Remove ${what}`);
+  b.classList.add("remove");
+  b.title = "Remove";
   return b;
 }
 function field(tag, label, value, onInput) {
@@ -140,66 +155,96 @@ function picker(placeholder, listId, find, pick) {
 }
 const findGem = (support) => (typed) => build.catalog.gems.find((g) => !g.hidden && g.support === support && g.name.toLowerCase() === typed);
 
+function stageName(s) { return stages.length > 1 ? s.name : build.stages[s.from].class; }
+
 function showStages() {
-  $("stagesLegend").textContent = stages.length > 1 ? "Stages to save" : "What's in it";
+  $("stagesTitle").textContent = stages.length > 1 ? "Stages to save" : "Build";
   if (stages.length === 1) stages[0].save = true;
-  $("stages").replaceChildren(...stages.map(stageRow));
+  $("stages").replaceChildren(...stages.map((s) => {
+    const row = el("div", undefined, s === current ? "stage current" : "stage");
+    if (stages.length > 1) {
+      const box = el("input");
+      box.type = "checkbox";
+      box.checked = s.save;
+      box.setAttribute("aria-label", `Save ${s.name}`);
+      box.addEventListener("change", () => { s.save = box.checked; });
+      row.append(box);
+    }
+    const b = el("button", stageName(s));
+    b.type = "button";
+    if (s === current) b.setAttribute("aria-current", "true");
+    b.append(el("small", `${count(s.skills.length, "skill")} · ${count(s.gear.length, "gear slot")}`));
+    b.addEventListener("click", () => {
+      current = s;
+      showStages();
+      showEditor();
+      $("stages").children[stages.indexOf(s)].querySelector("button").focus();
+    });
+    row.append(b);
+    return row;
+  }));
 }
 
-function stageRow(s) {
+function showEditor() {
+  const s = current;
   const from = build.stages[s.from];
-  const many = stages.length > 1;
-  const row = el("div", undefined, "stage");
-  const box = el("input");
-  box.type = "checkbox";
-  box.id = "stage" + stages.indexOf(s);
-  box.checked = s.save;
-  box.disabled = !many;
-  box.addEventListener("change", () => { s.save = box.checked; });
-  const label = el("label", many ? s.name : from.class);
-  label.htmlFor = box.id;
-  const editButton = button(s.open ? "Close" : "Edit", () => {
-    s.open = !s.open;
-    panel.hidden = !s.open;
-    if (s.open) fillPanel();
-    editButton.textContent = s.open ? "Close" : "Edit";
-    editButton.setAttribute("aria-expanded", s.open);
+  const top = el("div", undefined, "top");
+  const title = el("div", undefined, "title");
+  if (stages.length > 1) {
+    const name = field("input", "Stage name", s.name, (v) => { s.name = v; showStages(); });
+    name.maxLength = 60;
+    title.append(name);
+  } else title.append(el("h2", from.class));
+  title.append(button("Copy stage", () => copyStage(s)));
+  if (stages.filter((o) => o.from === s.from).length > 1) title.append(button("Remove stage", () => removeStage(s)));
+  const facts = [from.class, count(from.points, "passive point")];
+  if (stages.length === 1) facts.shift();
+  if (from.set_points) facts.push(`${from.set_points} per weapon set`);
+  if (from.ascendancy_points) facts.push(count(from.ascendancy_points, "ascendancy point"));
+  top.append(title, el("p", facts.join(" · "), "facts"));
+  const more = (label, items, className) => {
+    if (!items.length) return;
+    const d = el("details", undefined, className);
+    d.append(el("summary", `${label} (${items.length})`), list(items));
+    top.append(d);
+  };
+  more("Notes on the conversion", from.notes, "facts");
+  more("Left out", from.left_out, "left-out");
+
+  const page = el("div", undefined, "page");
+  page.id = "page";
+  page.setAttribute("role", "tabpanel");
+  page.tabIndex = -1;
+  const tabs = el("div", undefined, "tabs");
+  tabs.setAttribute("role", "tablist");
+  const kinds = [["Skills", skillsEditor], ["Gear", gearEditor], ["Passive notes", passivesEditor]];
+  const open = (i) => {
+    tab = i;
+    [...tabs.children].forEach((t, n) => {
+      t.setAttribute("aria-selected", n === i);
+      t.tabIndex = n === i ? 0 : -1;
+    });
+    page.setAttribute("aria-label", kinds[i][0]);
+    page.replaceChildren(...kinds[i][1](s, showStages));
+    page.scrollTop = 0;
+  };
+  kinds.forEach(([name], i) => {
+    const t = el("button", name);
+    t.type = "button";
+    t.setAttribute("role", "tab");
+    t.setAttribute("aria-controls", "page");
+    t.addEventListener("click", () => open(i));
+    tabs.append(t);
   });
-  editButton.setAttribute("aria-expanded", s.open);
-  const detail = el("div", undefined, "detail");
-  const counts = el("div");
-  const recount = () => {
-    const parts = [count(from.points, "passive point")];
-    if (from.set_points) parts.push(`${from.set_points} per weapon set`);
-    if (from.ascendancy_points) parts.push(count(from.ascendancy_points, "ascendancy point"));
-    parts.push(count(s.skills.length, "skill"), count(s.gear.length, "gear slot"));
-    counts.textContent = parts.join(" · ");
-    editButton.setAttribute("aria-label", `Edit ${many ? s.name : from.class}`);
-  };
-  recount();
-  detail.append(counts);
-  if (from.notes.length) detail.append(list(from.notes));
-  if (from.left_out.length) {
-    const left = el("div", "Left out:", "left-out");
-    left.append(list(from.left_out));
-    detail.append(left);
-  }
-  const panel = el("div", undefined, "panel");
-  panel.hidden = !s.open;
-  const fillPanel = () => {
-    const top = el("div", undefined, "row");
-    if (many) {
-      const name = field("input", "Stage name", s.name, (v) => { s.name = v; label.textContent = v; recount(); });
-      name.maxLength = 60;
-      top.append(name);
-    }
-    top.append(button("Copy stage", () => copyStage(s)));
-    if (stages.filter((o) => o.from === s.from).length > 1) top.append(button("Remove stage", () => removeStage(s)));
-    panel.replaceChildren(top, skillsEditor(s, recount), gearEditor(s, recount), passivesEditor(s));
-  };
-  if (s.open) fillPanel();
-  row.append(box, label, editButton, detail, panel);
-  return row;
+  tabs.addEventListener("keydown", (e) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (!step) return;
+    open((tab + step + kinds.length) % kinds.length);
+    tabs.children[tab].focus();
+  });
+  top.append(tabs);
+  $("editor").replaceChildren(top, page);
+  open(tab);
 }
 
 function copyStage(s) {
@@ -208,32 +253,28 @@ function copyStage(s) {
   const taken = (n) => stages.some((o) => o.name.toLowerCase() === n.toLowerCase());
   copy.name = base + " copy";
   for (let n = 2; taken(copy.name); n++) copy.name = `${base} copy ${n}`;
-  s.open = false;
-  copy.open = copy.save = true;
-  const at = stages.indexOf(s) + 1;
-  stages.splice(at, 0, copy);
+  copy.save = true;
+  stages.splice(stages.indexOf(s) + 1, 0, copy);
+  current = copy;
   touch();
   showStages();
-  const name = $("stages").children[at].querySelector(".panel input");
+  showEditor();
+  const name = $("editor").querySelector(".title input");
   name.focus();
   name.select();
 }
-function removeStage(s) {
-  if (!confirm(`Remove the stage "${s.name}"?`)) return;
-  stages.splice(stages.indexOf(s), 1);
+async function removeStage(s) {
+  if (!await ask(`Remove the stage "${s.name}"?`, [["Remove", true], ["Keep it", false]])) return;
+  const at = stages.indexOf(s);
+  stages.splice(at, 1);
+  current = stages[Math.max(0, at - 1)];
   touch();
   showStages();
-  $("stages").querySelector("button").focus();
-}
-
-function section(title) {
-  const d = el("div", undefined, "section");
-  d.append(el("h3", title));
-  return d;
+  showEditor();
+  $("stages").querySelector(".current button").focus();
 }
 
 function skillsEditor(s, recount) {
-  const box = section("Skills");
   const rows = el("div");
   const draw = () => {
     recount();
@@ -242,7 +283,7 @@ function skillsEditor(s, recount) {
       const name = gemName(k.id);
       const head = el("div", undefined, "row");
       head.append(el("strong", name), field("input", `Note for ${name}`, k.text, (v) => { k.text = v; }),
-        button("Remove", () => { s.skills.splice(s.skills.indexOf(k), 1); touch(); draw(); add.querySelector("input").focus(); }, `Remove ${name}`));
+        removeButton(name, () => { s.skills.splice(s.skills.indexOf(k), 1); touch(); draw(); add.querySelector("input").focus(); }));
       const supports = el("div", undefined, "supports");
       const more = picker("Add a support gem", "supportNames", findGem(true), (g) => {
         k.supports.push({ id: g.id, text: "" });
@@ -253,7 +294,7 @@ function skillsEditor(s, recount) {
         const r = el("div", undefined, "row");
         const n = gemName(u.id);
         r.append(el("span", n), field("input", `Note for ${n}`, u.text, (v) => { u.text = v; }),
-          button("Remove", () => { k.supports.splice(k.supports.indexOf(u), 1); touch(); drawSupports(); more.querySelector("input").focus(); }, `Remove ${n} from ${name}`));
+          removeButton(`${n} from ${name}`, () => { k.supports.splice(k.supports.indexOf(u), 1); touch(); drawSupports(); more.querySelector("input").focus(); }));
         return r;
       }));
       drawSupports();
@@ -268,14 +309,12 @@ function skillsEditor(s, recount) {
     rows.lastChild.querySelector(".picker input").focus();
   });
   draw();
-  box.append(rows, add);
-  return box;
+  return [rows, add];
 }
 
 function gearEditor(s, recount) {
-  const box = section("Gear");
   const rows = el("div");
-  const add = el("select");
+  const add = el("select", undefined, "add");
   add.setAttribute("aria-label", "Add a gear slot");
   const draw = () => {
     recount();
@@ -297,7 +336,7 @@ function gearEditor(s, recount) {
         text.focus();
       });
       pick.querySelector("input").addEventListener("focus", () => fillOptions($("itemNames"), items.map(itemLabel)));
-      head.append(el("strong", name), button("Remove", () => { s.gear.splice(s.gear.indexOf(g), 1); touch(); draw(); add.focus(); }, `Remove ${name}`));
+      head.append(el("strong", name), removeButton(name, () => { s.gear.splice(s.gear.indexOf(g), 1); touch(); draw(); add.focus(); }));
       card.append(head, text, pick);
       return card;
     }));
@@ -316,47 +355,38 @@ function gearEditor(s, recount) {
     [...rows.children].find((r) => r.querySelector("strong").textContent === c.name).querySelector(".picker input").focus();
   });
   draw();
-  box.append(rows, add);
-  return box;
+  return [rows, add];
 }
 
 function passivesEditor(s) {
-  const box = el("details", undefined, "section");
-  box.append(el("summary", "Passive notes"));
-  box.addEventListener("toggle", () => {
-    if (!box.open || box.children.length > 1) return;
-    const search = el("input");
-    search.placeholder = "Find a passive";
-    search.setAttribute("aria-label", "Find a passive");
-    const rows = build.stages[s.from].passives.map((name, i) => {
-      const r = el("div", undefined, "row");
-      r.append(el("span", name), field("input", `Note for ${name}`, s.passives[i], (v) => { s.passives[i] = v; }));
-      return r;
-    });
-    search.addEventListener("input", () => {
-      const typed = search.value.trim().toLowerCase();
-      rows.forEach((r, i) => { r.hidden = !(r.firstChild.textContent + " " + s.passives[i]).toLowerCase().includes(typed); });
-    });
-    box.append(search, ...rows);
+  const search = el("input", undefined, "find");
+  search.placeholder = "Find a passive";
+  search.setAttribute("aria-label", "Find a passive");
+  const rows = build.stages[s.from].passives.map((name, i) => {
+    const r = el("div", undefined, "row");
+    r.append(el("span", name), field("input", `Note for ${name}`, s.passives[i], (v) => { s.passives[i] = v; }));
+    return r;
   });
-  return box;
+  search.addEventListener("input", () => {
+    const typed = search.value.trim().toLowerCase();
+    rows.forEach((r, i) => { r.hidden = !(r.firstChild.textContent + " " + s.passives[i]).toLowerCase().includes(typed); });
+  });
+  return [search, ...rows];
 }
 
 async function save(onConflict) {
-  $("conflict").hidden = true;
   $("saved").replaceChildren();
   $("save").disabled = true;
   try {
-    const sent = stages.map(({ open, ...s }) => s);
     const before = edits;
-    const r = await post("/api/save", { id: build.id, name: $("name").value, stages: sent, on_conflict: onConflict });
+    const r = await post("/api/save", { id: build.id, name: $("name").value, stages, on_conflict: onConflict });
     if (r.conflicts) {
-      $("conflictText").textContent = `You already have ${r.conflicts.map((c) => `"${c}"`).join(", ")} in the planner.`;
-      $("conflict").hidden = false;
-      $("replace").focus();
+      const how = await ask(`You already have ${r.conflicts.map((c) => `"${c}"`).join(", ")} in the planner.`,
+        [["Replace and keep a backup", "replace"], ["Save under a new name", "rename"], ["Cancel", null]]);
+      if (how) await save(how);
       return;
     }
-    if (edits === before && stages.every((s) => s.save)) dirty = false;
+    if (edits === before && stages.every((s) => s.save)) setDirty(false);
     $("saved").append(el("p", `Saved ${r.saved.map((s) => `"${s}"`).join(", ")}. Open the build planner in the game to use ${r.saved.length === 1 ? "it" : "them"}.`));
     if (r.backups) $("saved").append(el("p", `The old version is kept in ${r.backups}`));
   } catch (err) {
@@ -366,23 +396,22 @@ async function save(onConflict) {
   }
 }
 $("save").addEventListener("click", () => save(""));
-$("replace").addEventListener("click", () => save("replace"));
-$("rename").addEventListener("click", () => save("rename"));
-$("cancel").addEventListener("click", () => { $("conflict").hidden = true; $("save").focus(); });
 $("openFolder").addEventListener("click", () => post("/api/open-folder").catch((err) => say(err.message, true)));
 
-const events = new EventSource("/api/events?key=" + encodeURIComponent(key));
-events.onmessage = (e) => {
-  const d = JSON.parse(e.data);
-  const version = d.tree ? `Game data ${d.tree}` : "Game data";
-  $("data").textContent = {
-    checking: `${version}: checking for updates…`,
-    updated: `${version}: just updated`,
-    current: `${version}: up to date`,
-    offline: `${version}: couldn't check for updates`,
-    old_app: `${version}: newer data needs a newer Exile Builder`,
-  }[d.state];
-};
-events.onerror = () => {
-  if (events.readyState !== EventSource.OPEN) $("data").textContent = "Exile Builder has stopped. Open it again.";
-};
+// The app answers each time there is news about the game data.
+(async () => {
+  for (let d = { version: 0 }; !d.state || d.state === "checking";) {
+    d = await (await fetch("/api/data?seen=" + d.version)).json();
+    const version = d.tree ? `Game data ${d.tree}` : "Game data";
+    $("data").textContent = {
+      checking: `${version}: checking for updates…`,
+      updated: `${version}: just updated`,
+      current: `${version}: up to date`,
+      offline: `${version}: couldn't check for updates`,
+      old_app: `${version}: newer data needs a newer Exile Builder`,
+    }[d.state];
+  }
+})();
+
+// The right-click menu only makes sense for copying and pasting text.
+document.addEventListener("contextmenu", (e) => { if (!e.target.closest("input, textarea, #saved")) e.preventDefault(); });

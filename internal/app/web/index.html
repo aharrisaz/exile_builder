@@ -2,52 +2,56 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Exile Builder</title>
-<link rel="icon" href="icon.svg">
+<link rel="icon" href="icon-small.svg">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<main>
-  <header>
-    <h1>Exile Builder</h1>
-    <p>Put a Path of Building 2 build into the in-game planner.</p>
-  </header>
-
+<header>
+  <img src="icon-small.svg" alt="" width="38" height="38">
+  <h1>Exile Builder</h1>
   <form id="convert">
-    <label for="input">pobb.in link or Path of Building code</label>
-    <textarea id="input" rows="3" spellcheck="false" autocomplete="off" placeholder="https://pobb.in/…" autofocus></textarea>
+    <input id="input" spellcheck="false" autocomplete="off" aria-label="pobb.in link or Path of Building code" placeholder="Paste a pobb.in link or Path of Building code" autofocus>
     <button id="convertButton">Convert</button>
   </form>
-  <p id="message" role="status" aria-live="polite"></p>
+</header>
+<p id="message" role="status" aria-live="polite"></p>
 
-  <section id="result" hidden>
-    <h2 id="resultTitle" tabindex="-1"></h2>
-    <label for="name">Name in the planner</label>
-    <input id="name" maxlength="100" autocomplete="off">
-    <fieldset>
-      <legend id="stagesLegend"></legend>
+<main>
+  <div id="welcome">
+    <img src="icon.svg" alt="" width="190" height="190">
+    <h2>Bring a build into the game</h2>
+    <p>Paste a Path of Building 2 link above. You can change its gems, gear and notes before saving it to the in-game planner.</p>
+  </div>
+
+  <div id="result" hidden>
+    <aside>
+      <label for="name">Name in the planner</label>
+      <input id="name" maxlength="100" autocomplete="off" spellcheck="false">
+      <h2 id="stagesTitle"></h2>
       <div id="stages"></div>
-    </fieldset>
-    <datalist id="skillNames"></datalist>
-    <datalist id="supportNames"></datalist>
-    <datalist id="itemNames"></datalist>
-    <div id="unused"></div>
-    <button id="save" type="button">Save to planner</button>
-    <div id="conflict" role="alert" hidden>
-      <p id="conflictText"></p>
-      <button id="replace" type="button">Replace and keep a backup</button>
-      <button id="rename" type="button" class="quiet">Save under a new name</button>
-      <button id="cancel" type="button" class="quiet">Cancel</button>
-    </div>
-    <div id="saved" role="status" aria-live="polite"></div>
-  </section>
-
-  <footer>
-    <span id="data">Checking game data…</span>
-    <button id="openFolder" type="button" class="link">Open planner folder</button>
-  </footer>
+      <div id="unused"></div>
+      <div id="save-area">
+        <div id="saved" role="status" aria-live="polite"></div>
+        <button id="save" type="button">Save to planner</button>
+      </div>
+    </aside>
+    <section id="editor" aria-label="Stage"></section>
+  </div>
 </main>
+
+<footer>
+  <span id="data">Checking game data…</span>
+  <button id="openFolder" type="button" class="link">Open planner folder</button>
+</footer>
+
+<dialog id="dialog" aria-labelledby="dialogText">
+  <p id="dialogText"></p>
+  <div id="dialogButtons"></div>
+</dialog>
+<datalist id="skillNames"></datalist>
+<datalist id="supportNames"></datalist>
+<datalist id="itemNames"></datalist>
 <script src="app.js"></script>
 </body>
 </html>

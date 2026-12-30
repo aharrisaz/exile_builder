@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aharrisaz/exile_builder/internal/builtin"
 	"github.com/aharrisaz/exile_builder/internal/convert"
@@ -39,6 +40,36 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
+func TestGameDataWaitsForNews(t *testing.T) {
+	a := &App{}
+	ask := func(seen string) chan dataStatus {
+		got := make(chan dataStatus, 1)
+		go func() {
+			w := httptest.NewRecorder()
+			a.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/api/data?seen="+seen, nil))
+			var d dataStatus
+			json.Unmarshal(w.Body.Bytes(), &d)
+			got <- d
+		}()
+		return got
+	}
+	first := ask("0")
+	a.setData("checking", pack.Info{Tree: "0_4"})
+	if d := <-first; d.State != "checking" || d.Version != 1 || d.Tree != "0_4" {
+		t.Error(d)
+	}
+	second := ask("1")
+	select {
+	case d := <-second:
+		t.Error("answered without news: ", d)
+	case <-time.After(50 * time.Millisecond):
+	}
+	a.setData("current", pack.Info{})
+	if d := <-second; d.State != "current" || d.Version != 2 {
+		t.Error(d)
+	}
+}
+
 type sentStage struct {
 	From int  `json:"from"`
 	Save bool `json:"save"`
@@ -48,14 +79,12 @@ type sentStage struct {
 func TestEditAndSave(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	a := &App{Store: store, Fetcher: source.New(), Folders: planner.Folders{Builds: filepath.Join(dir, "p"), Backups: filepath.Join(dir, "b")}, token: "key", host: "here"}
-	h := a.handler()
+	a := &App{Store: store, Fetcher: source.New(), Folders: planner.Folders{Builds: filepath.Join(dir, "p"), Backups: filepath.Join(dir, "b")}}
+	h := a.Handler()
 	post := func(path string, body, out any) int {
 		t.Helper()
 		b, _ := json.Marshal(body)
 		r := httptest.NewRequest("POST", path, bytes.NewReader(b))
-		r.Host = "here"
-		r.Header.Set("X-Key", "key")
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		if err := json.Unmarshal(w.Body.Bytes(), out); err != nil {
