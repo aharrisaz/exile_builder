@@ -28,10 +28,11 @@ type Build struct {
 
 var badChars = regexp.MustCompile(`[\\/:*?"<>|\x00-\x1f]`)
 var reserved = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com\d|lpt\d)(\.|$)`)
+var dots = regexp.MustCompile(`\.{2,}`)
 
 // FileName makes a build name safe for Windows, without the extension.
 func FileName(name string) string {
-	name = strings.TrimRight(strings.TrimSpace(badChars.ReplaceAllString(name, "-")), ". ")
+	name = strings.TrimRight(strings.TrimSpace(dots.ReplaceAllString(badChars.ReplaceAllString(name, "-"), ".")), ". ")
 	for utf8.RuneCountInString(name) > 120 {
 		_, n := utf8.DecodeLastRuneInString(name)
 		name = strings.TrimRight(name[:len(name)-n], ". ")
@@ -41,6 +42,14 @@ func FileName(name string) string {
 	}
 	if reserved.MatchString(name) {
 		name = "_" + name
+	}
+	// The steps above already make this safe. Check it anyway, so that a mistake
+	// in them can never reach outside the planner folder.
+	if strings.Contains(name, "..") {
+		return "Unnamed"
+	}
+	if !filepath.IsLocal(name) {
+		return "Unnamed"
 	}
 	return name
 }
