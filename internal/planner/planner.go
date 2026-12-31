@@ -104,7 +104,7 @@ func strlen16(p *uint16) int {
 }
 
 // Path is where a build with this name is saved.
-func (f Folders) Path(name string) string { return filepath.Join(f.Builds, FileName(name)+".build") }
+func (f Folders) Path(name string) string { return filepath.Join(f.Builds, FileName(name)+extension) }
 
 func (f Folders) Exists(name string) bool {
 	_, err := os.Lstat(f.Path(name))
@@ -139,20 +139,29 @@ func (f Folders) Save(b Build, replace bool) (path, backup string, err error) {
 		if !replace {
 			return path, "", ErrExists
 		}
-		if err := os.MkdirAll(f.Backups, 0o755); err != nil {
+		if backup, err = f.newBackup(FileName(b.Name)); err != nil {
 			return path, "", err
 		}
-		stamp := time.Now().Format("2006-01-02 150405.000")
-		backup = filepath.Join(f.Backups, fmt.Sprintf("%s - %s.build", FileName(b.Name), stamp))
 		if err := os.WriteFile(backup, old, 0o644); err != nil {
 			return path, "", err
 		}
 	} else if !os.IsNotExist(err) {
 		return path, "", err
 	}
+	return path, backup, f.write(path, data)
+}
+
+// newBackup picks a place in Backups for a build with this file name.
+func (f Folders) newBackup(name string) (string, error) {
+	stamp := time.Now().Format("2006-01-02 150405.000")
+	return filepath.Join(f.Backups, fmt.Sprintf("%s - %s%s", name, stamp, extension)), os.MkdirAll(f.Backups, 0o755)
+}
+
+// write puts a whole file in place at once, so the game never sees half of one.
+func (f Folders) write(path string, data []byte) error {
 	tmp, err := os.CreateTemp(f.Builds, "saving-*.tmp")
 	if err != nil {
-		return path, backup, err
+		return err
 	}
 	defer os.Remove(tmp.Name())
 	_, err = tmp.Write(data)
@@ -160,7 +169,7 @@ func (f Folders) Save(b Build, replace bool) (path, backup string, err error) {
 		err = cerr
 	}
 	if err != nil {
-		return path, backup, err
+		return err
 	}
-	return path, backup, os.Rename(tmp.Name(), path)
+	return os.Rename(tmp.Name(), path)
 }

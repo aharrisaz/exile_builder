@@ -39,7 +39,8 @@ type App struct {
 	changed chan struct{} // closed when data changes
 	recent  []*converted  // newest last
 
-	working sync.Mutex // held while converting or saving
+	working sync.Mutex        // held while converting or changing the planner folder
+	deleted []planner.Deleted // by the last delete, for undo; guarded by working
 }
 
 type dataStatus struct {
@@ -85,6 +86,10 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("GET /api/data", a.gameData)
 	mux.HandleFunc("POST /api/convert", a.convert)
 	mux.HandleFunc("POST /api/save", a.save)
+	mux.HandleFunc("GET /api/builds", a.library)
+	mux.HandleFunc("POST /api/builds/rename", a.rename)
+	mux.HandleFunc("POST /api/builds/delete", a.remove)
+	mux.HandleFunc("POST /api/builds/undo", a.undo)
 	mux.HandleFunc("POST /api/unsaved", a.setUnsaved)
 	mux.HandleFunc("POST /api/open-folder", a.openFolder)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

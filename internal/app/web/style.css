@@ -32,7 +32,7 @@ p { margin: 0; }
 img { display: block; }
 
 header { display: flex; align-items: center; gap: 12px; padding: 14px 20px; border-bottom: 1px solid var(--line); background: #0a1828cc; }
-#convert { display: flex; flex: 1; gap: 12px; max-width: 820px; margin-left: 12px; }
+#convert { display: flex; flex: 1; gap: 12px; max-width: 820px; margin-left: auto; }
 #message { padding: 10px 20px; border-bottom: 1px solid var(--line); background: var(--panel); }
 #message:empty { display: none; }
 .error, .left-out { color: var(--warn); }
@@ -110,11 +110,29 @@ ul { margin: 2px 0 0; padding-left: 18px; }
 .picker .error { font-size: 15px; }
 .find { max-width: 420px; margin-bottom: 14px; }
 
+#openLibrary { flex: none; width: 150px; padding-inline: 0; } /* the same for both of its texts, so nothing moves */
+#library { display: flex; flex-direction: column; height: 100%; }
+#library .top { padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+#libraryTitle { outline: none; }
+#libraryBar { display: flex; align-items: center; gap: 18px; margin-top: 12px; padding-left: 15px; }
+#libraryBar label { display: flex; align-items: center; gap: 12px; margin: 0; }
+#libraryNews { display: flex; align-items: center; gap: 12px; margin-top: 12px; overflow-wrap: anywhere; }
+#libraryNews:empty { display: none; }
+#libraryNews span:not(.error) { color: var(--teal); }
+.saved { display: flex; align-items: flex-start; gap: 12px; }
+.saved > input { flex: none; margin-top: 4px; }
+.saved .about { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.saved strong { display: block; color: var(--blue); font-size: 18px; font-weight: 600; }
+.saved small { display: block; color: var(--muted); font-size: 15px; }
+.saved p { display: -webkit-box; margin-top: 4px; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.rename { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+
 footer { display: flex; justify-content: space-between; gap: 12px; padding: 7px 20px; border-top: 1px solid var(--line); background: #0a1828cc; color: var(--muted); font-size: 15px; }
 
 dialog { max-width: 640px; padding: 22px 24px; border: 1px solid var(--line); border-radius: 4px; background: var(--raised); color: var(--text); box-shadow: 0 20px 60px #000a; }
 dialog::backdrop { background: #040a12b3; }
 #dialogText { overflow-wrap: anywhere; font-size: 18px; }
+#dialogItems { max-height: 40vh; margin-top: 10px; overflow-y: auto; overflow-wrap: anywhere; color: var(--muted); }
 #dialogButtons { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
 
 @media (max-width: 880px) {

@@ -30,9 +30,12 @@ function say(text, isError) {
   $("message").className = isError ? "error" : "";
 }
 
-// Shows a question and resolves to the chosen value, or null for Esc.
-function ask(text, choices) {
+// Shows a question, with an optional list under it. Resolves to the chosen
+// value, or null for Esc.
+function ask(text, choices, items = []) {
   const d = $("dialog");
+  $("dialogItems").replaceChildren(...items.map((i) => el("li", i)));
+  $("dialogItems").hidden = !items.length;
   $("dialogText").textContent = text;
   return new Promise((resolve) => {
     let chosen = null;
@@ -74,8 +77,7 @@ function show() {
   $("unused").replaceChildren();
   if (build.unused.length) $("unused").append(el("div", "Not saved:"), list(build.unused));
   $("saved").replaceChildren();
-  $("welcome").hidden = true;
-  $("result").hidden = false;
+  showLibrary(false);
   showStages();
   showEditor();
   $("stages").querySelector("button").focus();
@@ -395,6 +397,143 @@ async function save(onConflict) {
     $("save").disabled = false;
   }
 }
+// ---- saved builds ----
+let saved = []; // the builds in the planner folder
+let picked = new Set(); // their file names
+
+function showLibrary(on) {
+  $("library").hidden = !on;
+  $("openLibrary").textContent = on ? "Back" : "Saved builds";
+  $("welcome").hidden = on || !!build;
+  $("result").hidden = on || !build;
+}
+function libraryNews(text, isError, canUndo) {
+  $("libraryNews").replaceChildren();
+  if (!text) return;
+  $("libraryNews").append(el("span", text, isError ? "error" : ""));
+  if (canUndo) $("libraryNews").append(button("Undo", undoDelete));
+}
+async function loadLibrary() {
+  const r = await fetch("/api/builds");
+  const data = await r.json();
+  if (data.error) throw new Error(data.error);
+  saved = data.builds;
+  picked = new Set(saved.map((b) => b.file).filter((f) => picked.has(f)));
+  drawLibrary();
+}
+async function openLibrary() {
+  say("");
+  libraryNews("");
+  picked.clear();
+  try {
+    await loadLibrary();
+    showLibrary(true);
+    $("libraryTitle").focus();
+  } catch (err) {
+    say(err.message, true);
+  }
+}
+function drawPicked() {
+  $("pickAll").checked = saved.length > 0 && picked.size === saved.length;
+  $("pickAll").indeterminate = picked.size > 0 && picked.size < saved.length;
+  $("deletePicked").disabled = !picked.size;
+  $("deletePicked").textContent = picked.size ? `Delete selected (${picked.size})` : "Delete selected";
+}
+function drawLibrary() {
+  $("libraryBar").hidden = !saved.length;
+  drawPicked();
+  $("libraryRows").replaceChildren(...saved.map(savedRow));
+  if (!saved.length) $("libraryRows").append(el("p", "There are no builds in the planner. Convert one and save it, and it shows up here.", "facts"));
+}
+function savedRow(b) {
+  const row = el("div", undefined, "card saved");
+  const box = el("input");
+  box.type = "checkbox";
+  box.checked = picked.has(b.file);
+  box.setAttribute("aria-label", `Select ${b.name}`);
+  box.addEventListener("change", () => {
+    if (box.checked) picked.add(b.file); else picked.delete(b.file);
+    drawPicked();
+  });
+  const about = el("div", undefined, "about");
+  const name = el("strong", b.name);
+  const facts = [new Date(b.changed).toLocaleDateString(undefined, { dateStyle: "medium" })];
+  if (b.author) facts.unshift(`by ${b.author}`);
+  if (b.class) facts.unshift(b.class);
+  if (!b.readable) facts.unshift("Not a readable build");
+  about.append(name, el("small", facts.join(" · ")));
+  if (b.description) {
+    const d = el("p", b.description);
+    d.title = b.description;
+    about.append(d);
+  }
+  const rename = button("Rename", () => {
+    const form = el("form", undefined, "rename");
+    const f = el("input");
+    f.value = b.name;
+    f.maxLength = 120;
+    f.autocomplete = "off";
+    f.spellcheck = false;
+    f.setAttribute("aria-label", `New name for ${b.name}`);
+    const done = () => { libraryNews(""); form.replaceWith(name); rename.hidden = false; rename.focus(); };
+    const ok = el("button", "Rename", "small");
+    form.append(f, ok, button("Cancel", done));
+    form.addEventListener("keydown", (e) => { if (e.key === "Escape") done(); });
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (ok.disabled) return;
+      if (f.value.trim() === b.name) return done();
+      ok.disabled = true;
+      try {
+        const r = await post("/api/builds/rename", { file: b.file, name: f.value });
+        if (picked.delete(b.file)) picked.add(r.file);
+        await loadLibrary();
+        libraryNews(`Renamed "${b.name}" to "${f.value.trim()}".`);
+        $("libraryRows").children[saved.findIndex((s) => s.file === r.file)]?.querySelector(".rename-button").focus();
+      } catch (err) {
+        libraryNews(err.message, true);
+        ok.disabled = false;
+        f.focus();
+      }
+    });
+    name.replaceWith(form);
+    rename.hidden = true;
+    f.focus();
+    f.select();
+  }, `Rename ${b.name}`);
+  rename.classList.add("rename-button");
+  rename.hidden = !b.readable;
+  row.append(box, about, rename, button("Delete", () => deleteBuilds([b]), `Delete ${b.name}`));
+  return row;
+}
+async function deleteBuilds(builds) {
+  const what = builds.length === 1 ? `"${builds[0].name}"` : `these ${builds.length} builds`;
+  const where = `${builds.length === 1 ? "It moves" : "They move"} to the "Exile Builder backups" folder in Documents.`;
+  if (!await ask(`Delete ${what} from the planner? ${where}`, [["Delete", true], ["Cancel", false]],
+    builds.length > 1 ? builds.map((b) => b.name) : [])) return;
+  await changeLibrary("/api/builds/delete", { files: builds.map((b) => b.file) }, (n) =>
+    builds.length === 1 ? `Deleted "${builds[0].name}".` : `Deleted ${count(n, "build")}.`, true);
+}
+const undoDelete = () => changeLibrary("/api/builds/undo", {}, (n) => `Put back ${count(n, "build")}.`, false);
+
+async function changeLibrary(path, body, describe, canUndo) {
+  try {
+    const r = await post(path, body);
+    await loadLibrary();
+    const text = [r.count ? describe(r.count) : "", r.problem].filter(Boolean).join(" ");
+    libraryNews(text, !!r.problem, canUndo && r.count > 0);
+  } catch (err) {
+    libraryNews(err.message, true);
+  }
+  ($("libraryNews").querySelector("button") || $("libraryTitle")).focus();
+}
+$("openLibrary").addEventListener("click", () => { if ($("library").hidden) openLibrary(); else showLibrary(false); });
+$("pickAll").addEventListener("change", () => {
+  picked = new Set($("pickAll").checked ? saved.map((b) => b.file) : []);
+  drawLibrary();
+});
+$("deletePicked").addEventListener("click", () => deleteBuilds(saved.filter((b) => picked.has(b.file))));
+
 $("save").addEventListener("click", () => save(""));
 $("openFolder").addEventListener("click", () => post("/api/open-folder").catch((err) => say(err.message, true)));
 
