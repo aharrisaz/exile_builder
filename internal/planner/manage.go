@@ -84,22 +84,22 @@ func (f Folders) files() ([]string, error) {
 	return files, nil
 }
 
-// find only accepts names that are really in the folder, so a wrong one can
-// never reach a file outside it.
-func (f Folders) find(file string) (string, error) {
+// find gives the name as the folder lists it. Only use that one, never the one
+// that was asked for, so a wrong name can never reach a file outside the folder.
+func (f Folders) find(asked string) (string, error) {
 	files, err := f.files()
 	if err != nil {
 		return "", err
 	}
-	if i := slices.Index(files, file); i >= 0 {
-		return filepath.Join(f.Builds, files[i]), nil
+	if i := slices.Index(files, asked); i >= 0 {
+		return files[i], nil
 	}
 	return "", ErrGone
 }
 
 // Delete moves a build to Backups.
-func (f Folders) Delete(file string) (Deleted, error) {
-	path, err := f.find(file)
+func (f Folders) Delete(asked string) (Deleted, error) {
+	file, err := f.find(asked)
 	if err != nil {
 		return Deleted{}, err
 	}
@@ -107,7 +107,7 @@ func (f Folders) Delete(file string) (Deleted, error) {
 	if err != nil {
 		return Deleted{}, err
 	}
-	return Deleted{file, backup}, os.Rename(path, backup)
+	return Deleted{file, backup}, os.Rename(filepath.Join(f.Builds, file), backup)
 }
 
 // Restore puts a deleted build back, unless its name has been used since.
@@ -121,11 +121,12 @@ func (f Folders) Restore(d Deleted) error {
 
 // Rename changes a build's name and file name, and nothing else in the file.
 // It returns the new file name.
-func (f Folders) Rename(file, name string) (string, error) {
-	path, err := f.find(file)
+func (f Folders) Rename(asked, name string) (string, error) {
+	file, err := f.find(asked)
 	if err != nil {
 		return "", err
 	}
+	path := filepath.Join(f.Builds, file)
 	old, err := os.Stat(path)
 	if err != nil {
 		return "", err
