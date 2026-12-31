@@ -11,6 +11,7 @@ Download `ExileBuilder.exe` from the [latest release](https://github.com/aharris
 - Disabled skills are skipped, and basic attacks are only kept when they have supports.
 - Anything that can't be converted is listed under "Left out".
 - Replacing a build keeps the old one in `Documents\Exile Builder backups`.
+- **Saved builds** lists everything in the planner, also builds from other tools. Rename them there, or delete one or several at once. Deleted builds move to the same backups folder, and **Undo** puts the last ones back.
 
 Windows may warn about an unknown publisher the first time, because the app isn't signed.
 
